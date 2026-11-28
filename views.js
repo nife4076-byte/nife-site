@@ -45,6 +45,59 @@ var MANUAL_VIEWS = {
   }
   window.refreshViewPills = apply;
 
+  /* ---------- total views counter (hero) ---------- */
+  function parseManual(s){
+    var m = /^\s*(\d[\d,]*\.?\d*)\s*([kmb])?/i.exec(String(s));
+    if (!m) return 0;
+    var n = parseFloat(m[1].replace(/,/g, ""));
+    var mult = { k: 1e3, m: 1e6, b: 1e9 }[(m[2] || "").toLowerCase()] || 1;
+    return n * mult;
+  }
+
+  function totalViews(){
+    var ids = {};
+    Object.keys(counts).forEach(function(id){ ids[id] = true; });
+    Object.keys(MANUAL_VIEWS).forEach(function(id){ if (MANUAL_VIEWS[id]) ids[id] = true; });
+    var sum = 0;
+    Object.keys(ids).forEach(function(id){
+      var v = MANUAL_VIEWS[id] ? parseManual(MANUAL_VIEWS[id]) : Number(counts[id]);
+      if (isFinite(v) && v > 0) sum += v;
+    });
+    return sum;
+  }
+
+  var counted = false;
+  function runCounter(){
+    if (counted) return;
+    var box = document.querySelector("[data-total-views]");
+    if (!box) return;
+    // rounded DOWN to the nearest 100, so the "+" is always true
+    var target = Math.floor(totalViews() / 100) * 100;
+    if (target <= 0) return;
+    counted = true;
+
+    var num = box.querySelector(".total-num");
+    box.classList.add("show");
+
+    var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    if (reduce){
+      num.textContent = target.toLocaleString("en-US");
+      return;
+    }
+
+    var start = null, duration = 2200;
+    num.textContent = "0";
+    function step(ts){
+      if (start === null) start = ts;
+      var t = Math.min(1, (ts - start) / duration);
+      var eased = 1 - Math.pow(1 - t, 3);
+      var v = Math.floor((target * eased) / 100) * 100;
+      num.textContent = (t < 1 ? v : target).toLocaleString("en-US");
+      if (t < 1) requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+  }
+
   function init(){
     apply();
     fetch("/views-data.json", { cache: "no-cache" })
@@ -55,7 +108,8 @@ var MANUAL_VIEWS = {
           apply();
         }
       })
-      .catch(function(){});
+      .catch(function(){})
+      .then(runCounter);
   }
 
   if (document.readyState === "loading"){
