@@ -1062,35 +1062,54 @@
   (function(){
     function setupMarquee(marquee){
       var track = marquee.querySelector(".marquee-track");
-      if (!track || track.dataset.ready) return;
+      if (!track) return;
 
-      var originalChildren = Array.from(track.children);
-      var unitWidth = track.scrollWidth;
-      var containerWidth = marquee.offsetWidth;
+      var containerWidth = marquee.clientWidth;
+      if (!containerWidth) return;
 
-      if (unitWidth === 0 || containerWidth === 0) return;
+      // Only rebuild when the width really changed (phones fire resize
+      // events when the address bar hides, and that must not restart the row).
+      if (track.dataset.ready && Math.abs(containerWidth - Number(marquee.dataset.builtWidth || 0)) < 2) return;
 
-      // Make sure the track is always at least ~2.2x the visible width,
-      // so the loop never runs out of content on wide screens.
-      var neededWidth = containerWidth * 2.2;
-      var safety = 0;
-      while (track.scrollWidth < neededWidth && safety < 40){
-        originalChildren.forEach(function(child){
+      // start clean: drop earlier copies, plus the spare copy written in the HTML
+      Array.from(track.children).forEach(function(child){
+        if (child.dataset.wasClone !== undefined || child.getAttribute("aria-hidden") === "true"){
+          child.remove();
+        }
+      });
+
+      var originals = Array.from(track.children);
+      if (!originals.length) return;
+
+      function appendCopy(){
+        originals.forEach(function(child){
           var clone = child.cloneNode(true);
           clone.setAttribute("aria-hidden", "true");
           clone.setAttribute("tabindex", "-1");
           clone.dataset.wasClone = "true";
           track.appendChild(clone);
         });
-        safety++;
       }
 
-      track.style.setProperty("--unit-width", unitWidth + "px");
+      // first copy, so we can measure one exact repeat (card widths plus the gap after the last card)
+      appendCopy();
+      var period = track.children[originals.length].offsetLeft - originals[0].offsetLeft;
+      if (!(period > 0)) return;
 
+      // The row slides left by exactly one repeat, then jumps back to the start.
+      // For the right edge to never show blank space the row must be at least
+      // one repeat PLUS one screen wide, so keep adding copies until it is.
+      var guard = 0;
+      while (track.scrollWidth < period + containerWidth + 40 && guard < 80){
+        appendCopy();
+        guard++;
+      }
+
+      track.style.setProperty("--unit-width", period + "px");
       var pxps = parseFloat(marquee.dataset.pxps) || 45;
-      var duration = unitWidth / pxps;
-      track.style.animationDuration = duration + "s";
+      track.style.animationDuration = (period / pxps) + "s";
 
+      marquee.dataset.builtWidth = containerWidth;
       track.dataset.ready = "true";
     }
 
@@ -1099,27 +1118,17 @@
       if (window.refreshViewPills) window.refreshViewPills();
     }
 
-    if (document.readyState === "complete"){
-      setupAll();
+    if (document.readyState === "loading"){
+      document.addEventListener("DOMContentLoaded", setupAll);
     } else {
-      window.addEventListener("load", setupAll);
+      setupAll();
     }
+    window.addEventListener("load", setupAll);
 
     var resizeTimer;
     window.addEventListener("resize", function(){
       clearTimeout(resizeTimer);
-      resizeTimer = setTimeout(function(){
-        document.querySelectorAll(".marquee-track").forEach(function(track){
-          track.dataset.ready = "";
-          // remove clones added previously, keep only originally-authored items
-          Array.from(track.children).forEach(function(child){
-            if (child.getAttribute("aria-hidden") === "true" && child.dataset.wasClone !== undefined){
-              child.remove();
-            }
-          });
-        });
-        setupAll();
-      }, 300);
+      resizeTimer = setTimeout(setupAll, 250);
     });
   })();
 </script>
